@@ -56,7 +56,7 @@ const viewerChunk = () => {
 
 const BUDGETS = [
   // `import … from "@jekrch/react-viewport-lightbox"`
-  { label: "index", load: () => bundled("dist/index.js"), maxGzip: 18.25 * 1024 },
+  { label: "index", load: () => bundled("dist/index.js"), maxGzip: 21.75 * 1024 },
   // `import … from "@jekrch/react-viewport-lightbox/lazy"`: lands in the
   // consumer's main bundle, so it must stay tiny.
   { label: "lazy (main bundle)", load: () => bundled("dist/lazy.js"), maxGzip: 1.6 * 1024 },
@@ -67,8 +67,8 @@ const BUDGETS = [
     maxGzip: 1.25 * 1024,
   },
   // What `/lazy` fetches on first open or preloadViewer().
-  { label: "lazy (viewer chunk)", load: viewerChunk, maxGzip: 17.5 * 1024 },
-  { label: "styles.css", load: () => readFileSync("dist/styles.css"), maxGzip: 2.5 * 1024 },
+  { label: "lazy (viewer chunk)", load: viewerChunk, maxGzip: 20.75 * 1024 },
+  { label: "styles.css", load: () => readFileSync("dist/styles.css"), maxGzip: 3 * 1024 },
 ];
 
 const kb = (n) => `${(n / 1024).toFixed(2)} KB`;

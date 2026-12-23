@@ -20,6 +20,10 @@ export {
   ZoomOutIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  PlayIcon,
+  PauseIcon,
+  SoundIcon,
+  MutedIcon,
 } from "./components/icons";
 
 export {
@@ -62,6 +66,7 @@ export type {
 export type {
   ViewerItem,
   ViewerItemBase,
+  ViewerVideo,
   ViewerContext,
   ViewerIcons,
   ViewerSlot,

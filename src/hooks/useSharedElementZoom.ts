@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useEffect, useRef, useState, type RefObject } from "react";
 import type { ViewerItem, ViewerRect } from "../types";
 import { prefetchItem } from "../prefetch";
+import { originVideo, sameUrl, videoIn } from "./originVideo";
 import {
   coverRect,
   cropFadeProgress,
@@ -85,12 +86,17 @@ interface ResolvedOrigin {
  * occupy at the crop's own scale — the slice on screen still lines up with the
  * thumbnail, and the flight stays in proportion the whole way.
  */
-function resolveCrop(el: HTMLElement): { rect: ViewerRect; clip: ViewerRect } | null {
-  const img = el.querySelector("img");
+function resolveCrop(
+  el: HTMLElement,
+  isVideo: boolean,
+): { rect: ViewerRect; clip: ViewerRect } | null {
+  const video = isVideo ? videoIn(el) : null;
+  const img = video ?? el.querySelector("img");
   if (!img) return null;
   const style = getComputedStyle(img);
   if (style.objectFit !== "cover") return null;
-  const { naturalWidth, naturalHeight } = img;
+  const naturalWidth = video ? video.videoWidth : (img as HTMLImageElement).naturalWidth;
+  const naturalHeight = video ? video.videoHeight : (img as HTMLImageElement).naturalHeight;
   // The img's own box rather than the element's: a thumbnail may carry a border,
   // and it is the painted image the crop is cut from.
   const box = img.getBoundingClientRect();
@@ -116,11 +122,12 @@ function resolveCrop(el: HTMLElement): { rect: ViewerRect; clip: ViewerRect } | 
 function resolveOrigin(
   src: HTMLElement | ViewerRect | null | undefined,
   crop: boolean,
+  isVideo: boolean,
 ): ResolvedOrigin | null {
   if (!src) return null;
   if (typeof (src as HTMLElement).getBoundingClientRect === "function") {
     const el = src as HTMLElement;
-    const cropped = crop ? resolveCrop(el) : null;
+    const cropped = crop ? resolveCrop(el, isVideo) : null;
     return {
       rect: cropped ? cropped.rect : el.getBoundingClientRect(),
       radius: parseFloat(getComputedStyle(el).borderRadius) || 0,
@@ -144,7 +151,7 @@ function resolveOrigin(
  * thumbnail crops nothing and there is no strip to fade.
  */
 function playCropFade(
-  img: HTMLImageElement,
+  el: HTMLElement,
   rest: ViewerRect,
   origin: ResolvedOrigin,
   direction: "expand" | "collapse",
@@ -163,7 +170,7 @@ function playCropFade(
   // Linear between the samples: an even fade is the point, and the flight's own
   // decelerating ease run over the top of it front-loads the whole thing into
   // the first few frames, which is the lurch this exists to avoid.
-  return img.animate(frames, { duration: ANIM_MS, easing: "linear", fill: "forwards" });
+  return el.animate(frames, { duration: ANIM_MS, easing: "linear", fill: "forwards" });
 }
 
 /**
@@ -192,20 +199,12 @@ function rectsDiffer(a: ViewerRect, b: ViewerRect): boolean {
   );
 }
 
-function sameUrl(a: string, b: string): boolean {
-  if (a === b) return true;
-  try {
-    return new URL(a, document.baseURI).href === new URL(b, document.baseURI).href;
-  } catch {
-    return false;
-  }
-}
-
 /**
  * A low-res source that can stand in for the opening image while its full
  * source loads: the origin element's own `<img>` when it has already loaded
  * (it's on screen, so it's decoded and costs nothing), else the item's
- * `thumbnail`. Null when there's nothing, or when it IS the full source (a
+ * `thumbnail`. For a video it's the still its page copy was given (`poster`).
+ * Null when there's nothing, or when it IS the full source (a
  * gallery that tiles with its full images gains nothing from a swap).
  */
 function resolvePlaceholder(
@@ -219,7 +218,8 @@ function resolvePlaceholder(
   if (origin && typeof (origin as HTMLElement).getBoundingClientRect === "function") {
     const el = origin as HTMLElement;
     const img = el instanceof HTMLImageElement ? el : el.querySelector("img");
-    if (img && img.complete && img.naturalWidth > 0) src = img.currentSrc || img.src || null;
+    if (item.video) src = originVideo(el, item)?.poster || null;
+    else if (img && img.complete && img.naturalWidth > 0) src = img.currentSrc || img.src || null;
   }
   if (!src && item.thumbnail) src = item.thumbnail;
   if (!src || sameUrl(src, item.src)) return null;
@@ -236,6 +236,8 @@ export interface SharedElementZoomArgs {
   isZoomed: boolean;
   imgRef: RefObject<HTMLImageElement | null>;
   imgWrapperRef: RefObject<HTMLDivElement | null>;
+  /** A layer lying exactly over the image (a playing video) that flies with it. */
+  layerRef?: RefObject<HTMLElement | null>;
   bottomBarRef: RefObject<HTMLDivElement | null>;
   /** CSS length term for the height the image is sized against (see `useViewportHeight`). */
   viewportH: string;
@@ -306,12 +308,20 @@ export function useSharedElementZoom({
   isZoomed,
   imgRef,
   imgWrapperRef,
+  layerRef,
   bottomBarRef,
   viewportH,
   measureBaseDims,
 }: SharedElementZoomArgs): SharedElementZoomState {
   const zoomTransition = !!getOrigin;
   const reduceMotion = prefersReducedMotion();
+  const isVideo = !!item?.video;
+  // What flies: the image, and the layer over it, which has the same box and so
+  // takes the same keyframes.
+  const flyers = useCallback(
+    (img: HTMLElement): HTMLElement[] => (layerRef?.current ? [img, layerRef.current] : [img]),
+    [layerRef],
+  );
   // For a thumbnail zoom, hold the image hidden until its full-size source has
   // decoded, then play the zoom from the thumbnail. Animating before the bytes
   // are ready lets the browser paint a full-size frame first, which reads as the
@@ -404,17 +414,18 @@ export function useSharedElementZoom({
     const after = img.getBoundingClientRect();
     if (!isZoomed && !prefersReducedMotion() && canAnimate(img) && after.width && after.height) {
       if (rectsDiffer(before, after)) {
-        img.animate(
-          [
-            { transformOrigin: "top left", transform: flipTransform(after, before) },
-            { transformOrigin: "top left", transform: "none" },
-          ],
-          { duration: ANIM_MS, easing: ZOOM_EASE },
-        );
+        for (const el of flyers(img))
+          el.animate(
+            [
+              { transformOrigin: "top left", transform: flipTransform(after, before) },
+              { transformOrigin: "top left", transform: "none" },
+            ],
+            { duration: ANIM_MS, easing: ZOOM_EASE },
+          );
       }
     }
     measureBaseDims();
-  }, [imgRef, isZoomed, measureBaseDims]);
+  }, [imgRef, isZoomed, measureBaseDims, flyers]);
   const releaseSizeRef = useRef(releaseSize);
   useLayoutEffect(() => {
     releaseSizeRef.current = releaseSize;
@@ -430,7 +441,7 @@ export function useSharedElementZoom({
       return;
     }
     const img = imgRef.current;
-    const origin = resolveOrigin(getOrigin(index, item), crop);
+    const origin = resolveOrigin(getOrigin(index, item), crop, isVideo);
     if (!origin || !canAnimate(img)) {
       setEntrySettled(true);
       return;
@@ -482,8 +493,11 @@ export function useSharedElementZoom({
     // again ("expands twice"). It only shows on the uncached load because the
     // cached path starts the zoom before the first paint. React never writes
     // `transform`, so it won't clobber this.
-    img.style.transformOrigin = "top left";
-    img.style.transform = startTransform;
+    const els = flyers(img);
+    for (const el of els) {
+      el.style.transformOrigin = "top left";
+      el.style.transform = startTransform;
+    }
 
     // The wrapper clips to its own (centered) box; while the image is translated
     // out to the thumbnail it would otherwise be sliced off. Lift the clip for
@@ -494,34 +508,40 @@ export function useSharedElementZoom({
     // Play from the thumbnail's box to the resting box. `fill: "forwards"` holds
     // the resting pose at the end so the inline start transform can't flash back
     // before cleanup swaps it out.
-    const anim = img.animate(
-      [
-        { transformOrigin: "top left", transform: startTransform, ...radiusFrom },
-        { transformOrigin: "top left", transform: "none", ...radiusTo },
-      ],
-      { duration: ANIM_MS, easing: ZOOM_EASE, fill: "forwards" },
+    const anims = els.map((el) =>
+      el.animate(
+        [
+          { transformOrigin: "top left", transform: startTransform, ...radiusFrom },
+          { transformOrigin: "top left", transform: "none", ...radiusTo },
+        ],
+        { duration: ANIM_MS, easing: ZOOM_EASE, fill: "forwards" },
+      ),
     );
     // Where the thumbnail crops, the image starts out showing only the slice the
     // thumbnail shows and the rest fades up as it flies, rather than the whole
     // picture being there from the first frame, overflowing a thumbnail that
     // never showed that much of it.
-    const fade = playCropFade(img, imgRect, origin, "expand");
+    const fades = els.map((el) => playCropFade(el, imgRect, origin, "expand"));
     const cleanup = () => {
       // Match the inline base to the held resting pose, then release the fill:
       // computed style stays "none" across the swap, so there's no flicker, and
       // the image is handed cleanly back to zoom/pan.
-      img.style.transform = "";
-      img.style.transformOrigin = "";
+      for (const el of els) {
+        el.style.transform = "";
+        el.style.transformOrigin = "";
+      }
       if (wrapper) wrapper.style.overflow = "";
       // Keep the height pinned to the (by now settled) final value; releasing to
       // "" with no following render could briefly drop the constraint entirely.
       img.style.maxHeight = lockedMaxHeight;
-      anim.cancel();
+      for (const anim of anims) anim.cancel();
       // Release the mask too: a held fill would leave the resting image masked,
       // and a close mid-flight starts a fade of its own on the same property.
-      fade?.cancel();
-      img.style.maskImage = "";
-      img.style.webkitMaskImage = "";
+      for (const fade of fades) fade?.cancel();
+      for (const el of els) {
+        el.style.maskImage = "";
+        el.style.webkitMaskImage = "";
+      }
       entryCleanupRef.current = null;
       setEntrySettled(true);
       if (releaseAfterEntryRef.current) {
@@ -530,8 +550,19 @@ export function useSharedElementZoom({
       }
     };
     entryCleanupRef.current = cleanup;
-    anim.onfinish = cleanup;
-  }, [getOrigin, index, item, crop, imgRef, imgWrapperRef, bottomBarRef, viewportH]);
+    anims[0].onfinish = cleanup;
+  }, [
+    getOrigin,
+    index,
+    item,
+    isVideo,
+    crop,
+    imgRef,
+    imgWrapperRef,
+    bottomBarRef,
+    viewportH,
+    flyers,
+  ]);
 
   // Mark the opening image ready once it has both loaded and decoded. `decode()`
   // forces the decode up front so revealing the image can't flash; fall back to
@@ -653,7 +684,7 @@ export function useSharedElementZoom({
     // matches the thumbnail; an off-screen thumbnail would fly to nowhere, so
     // fall back to the plain fade).
     const origin =
-      !reduce && !isZoomed && item ? resolveOrigin(getOrigin?.(index, item), crop) : null;
+      !reduce && !isZoomed && item ? resolveOrigin(getOrigin?.(index, item), crop, isVideo) : null;
     const thumb = origin && isRectInViewport(origin.rect) ? origin.rect : null;
     const img = imgRef.current;
     if (!origin || !thumb || !canAnimate(img)) return false;
@@ -711,19 +742,21 @@ export function useSharedElementZoom({
     const radiusFrom = rounds ? { borderRadius: `${restRadius}px` } : {};
     const radiusTo = rounds ? { borderRadius: scaledRadius(thumbRadius, sx, sy) } : {};
     // fill "forwards" holds the collapsed pose until the component unmounts.
-    img.animate(
-      [
-        { transformOrigin: "top left", transform: "none", ...radiusFrom },
-        { transformOrigin: "top left", transform: flipTransform(rest, target), ...radiusTo },
-      ],
-      { duration: ANIM_MS, easing: ZOOM_EASE, fill: "forwards" },
-    );
+    const els = flyers(img);
+    for (const el of els)
+      el.animate(
+        [
+          { transformOrigin: "top left", transform: "none", ...radiusFrom },
+          { transformOrigin: "top left", transform: flipTransform(rest, target), ...radiusTo },
+        ],
+        { duration: ANIM_MS, easing: ZOOM_EASE, fill: "forwards" },
+      );
     // Where the thumbnail crops, take the parts it has no room for down to
     // nothing on the way, so there is nothing left to blink out when the viewer
     // unmounts on top of the landed image.
-    playCropFade(img, rest, localOrigin, "collapse");
+    for (const el of els) playCropFade(el, rest, localOrigin, "collapse");
     return true;
-  }, [getOrigin, index, item, isZoomed, crop, imgRef, imgWrapperRef]);
+  }, [getOrigin, index, item, isVideo, isZoomed, crop, imgRef, imgWrapperRef, flyers]);
 
   return {
     gateEntry,

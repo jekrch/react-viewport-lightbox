@@ -18,6 +18,7 @@ if you'd rather build your own shell.
 - **Touch and desktop.** Wheel/pinch zoom, drag/swipe navigation, swipe down to
   close, double-tap and double-click, keyboard zoom/pan/navigation, rubber-band
   edges.
+- **Video slides** with play/pause and a timeline, zoomable while they play.
 - **Themeable** via CSS custom properties and per-slot `className` overrides.
 - **Accessible.** `role="dialog"` with focus trap and focus restore, labelled
   controls, honors `prefers-reduced-motion`.
@@ -183,7 +184,7 @@ animation and calls `onClose` after the exit completes.
 | `renderError`          | `(ctx, retry) => ReactNode`                          | optional   | Shown, centered, when the active image fails to load. Default: "Couldn't load image" and a Retry button; `retry()` reloads the image. Return `null` to show nothing. Zoom is off while it shows.                                                                                                                                                                                                        |
 | `accent`               | `string`                                             | optional   | Accent color for active and focus states. Sets `--rvl-accent` on the viewer.                                                                                                                                                                                                                                                                                                                            |
 | `classNames`           | `Partial<Record<ViewerSlot, string>>`                | optional   | Per-slot `className` overrides. See [Theming](docs/guides/theming.md).                                                                                                                                                                                                                                                                                                                                  |
-| `icons`                | `Partial<ViewerIcons>`                               | optional   | Override `close`, `zoomIn`, `zoomOut`, `prev`, and `next`.                                                                                                                                                                                                                                                                                                                                              |
+| `icons`                | `Partial<ViewerIcons>`                               | optional   | Override `close`, `zoomIn`, `zoomOut`, `prev`, `next`, and the video controls' `play`, `pause`, `mute`, `unmute`.                                                                                                                                                                                                                                                                                       |
 | `ariaLabel`            | `string`                                             | item `alt` | Dialog label.                                                                                                                                                                                                                                                                                                                                                                                           |
 
 ### `ViewerItem`
@@ -197,7 +198,7 @@ type ViewerItem<TData = unknown> = {
   zoomSrc?: string; // sharper source fetched on a zoom past 1.5x
   alt?: string;
   thumbnail?: string; // low-res placeholder shown at once while src loads
-  kind?: "image"; // reserved for future slide types; leave unset
+  video?: string | ViewerVideo; // makes it a video slide; src is its still
   data: TData; // your own per-slide fields; optional when TData is left out
 };
 ```
@@ -227,6 +228,7 @@ Zooming in past 1.5× swaps in a bigger `srcSet` candidate (or `zoomSrc`) once i
 has decoded; see [sharp zoom](docs/guides/loading-fast.md#sharp-zoom-without-big-opens).
 `thumbnail` is shown at once while `src` loads; see
 [thumbnail-first open](docs/guides/zoom-from-thumbnail.md#thumbnail-first-open).
+`video` makes the item a video slide; see [Video](docs/guides/video.md).
 `data` carries your own fields to the render slots, typed; see
 [per-slide details](docs/guides/slots.md#per-slide-details).
 
@@ -246,6 +248,11 @@ has decoded; see [sharp zoom](docs/guides/loading-fast.md#sharp-zoom-without-big
 | `+` (or `=`), `-`          | Zoom in / out            | Zoom in / out |
 | `0`                        | —                        | Reset         |
 | `Esc`                      | Close (after `onEscape`) | Close         |
+
+On a video slide, a click plays or pauses and a tap shows or hides the controls;
+`Space` or `K` plays or pauses, `J` / `L` skip 10 seconds back or ahead, and `M`
+mutes a video with sound. With the timeline focused, the arrow keys, `Home` and
+`End` seek.
 
 With `wheel="zoom"`, a plain wheel zooms as well.
 
@@ -278,6 +285,7 @@ useEffect(() => {
 
 - [Zoom from thumbnail](docs/guides/zoom-from-thumbnail.md): `getOrigin`, thumbnail-first open, cropped tiles.
 - [Loading fast](docs/guides/loading-fast.md): the `/lazy` entry, `preloadViewer`, `prefetchItem`, `preloadCount`.
+- [Video](docs/guides/video.md): video slides, their controls, opening from a playing `<video>`.
 - [Slots & `ViewerContext`](docs/guides/slots.md): render slots, buttons for them, per-slide `data`.
 - [Drawers and `stageShift`](docs/guides/drawers.md): info panels that move the image out of the way.
 - [Back button & deep links](docs/guides/history.md): `history`, shareable `?photo=` URLs, `ctx.close(then)`.

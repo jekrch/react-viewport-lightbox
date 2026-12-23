@@ -147,3 +147,102 @@ test("a deep link opens on its photo, and closing drops the parameter", async ({
   await expect(dialog(page)).toHaveCount(0);
   expect(photoParam(page)).toBeNull();
 });
+
+test.describe("video slide", () => {
+  const tile = (page: Page) => page.locator("[data-rvl-trigger]:has(video)");
+  const video = (page: Page) => page.locator(".rvl-video video");
+  const time = (page: Page) => video(page).evaluate((v: HTMLVideoElement) => v.currentTime);
+
+  async function openVideo(page: Page) {
+    const source = tile(page).locator("video");
+    await tile(page).scrollIntoViewIfNeeded();
+    await expect
+      .poll(() => source.evaluate((v: HTMLVideoElement) => v.currentTime))
+      .toBeGreaterThan(0.5);
+    await tile(page).click();
+    await expect(video(page)).toHaveCSS("opacity", "1");
+  }
+
+  test("flies out of its tile in step with the still, from the tile's own frame", async ({
+    page,
+  }) => {
+    await tile(page).scrollIntoViewIfNeeded();
+    const source = tile(page).locator("video");
+    await expect
+      .poll(() => source.evaluate((v: HTMLVideoElement) => v.currentTime))
+      .toBeGreaterThan(0.5);
+    const frames = await tile(page).evaluate(async (el) => {
+      const from = el.querySelector("video")!.currentTime;
+      (el as HTMLElement).click();
+      const seen: { layer: number; still: number; covered: boolean }[] = [];
+      const start = performance.now();
+      while (performance.now() - start < 700) {
+        await new Promise(requestAnimationFrame);
+        const layer = document.querySelector(".rvl-video");
+        const still = document.querySelector(".rvl-img-wrapper img");
+        if (!layer || !still || getComputedStyle(still).opacity === "0") continue;
+        const canvas = layer.querySelector("canvas")!;
+        seen.push({
+          layer: layer.getBoundingClientRect().width,
+          still: still.getBoundingClientRect().width,
+          covered: canvas.width > 0,
+        });
+      }
+      return { from, seen };
+    });
+    expect(frames.seen.length).toBeGreaterThan(5);
+    for (const f of frames.seen) {
+      expect(Math.abs(f.layer - f.still)).toBeLessThan(1.5);
+      expect(f.covered).toBe(true);
+    }
+    // It grew: the flight was seen, not just where it landed.
+    expect(frames.seen[0].still).toBeLessThan(frames.seen[frames.seen.length - 1].still * 0.9);
+    await expect.poll(() => time(page)).toBeGreaterThan(frames.from);
+  });
+
+  test("keeps playing, in place, through a zoom", async ({ page }) => {
+    await openVideo(page);
+    await page.keyboard.press("+");
+    await page.keyboard.press("+");
+    await expect(dialog(page).getByRole("button", { name: "Reset zoom" })).toHaveText("169%");
+    const before = await time(page);
+    await expect.poll(() => time(page)).not.toBe(before);
+    await expect
+      .poll(async () => {
+        const [v, still] = [await video(page).boundingBox(), await activeImg(page).boundingBox()];
+        return Math.abs(v!.width - still!.width) + Math.abs(v!.x - still!.x);
+      })
+      .toBeLessThan(2);
+    // The controls stay on screen, at their own size.
+    const controls = (await page.locator(".rvl-video-controls").boundingBox())!;
+    expect(controls.y + controls.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+  });
+
+  test("clicks play and pause; the timeline seeks without paging", async ({ page }) => {
+    await openVideo(page);
+    await page.waitForTimeout(750); // past the ghost-click guard
+    const paused = () => video(page).evaluate((v: HTMLVideoElement) => v.paused);
+    const box = (await activeImg(page).boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 3);
+    expect(await paused()).toBe(true);
+    const line = (await page.getByRole("slider", { name: "Seek" }).boundingBox())!;
+    await page.mouse.click(line.x + line.width * 0.75, line.y + line.height / 2);
+    await expect.poll(() => time(page)).toBeCloseTo(6, 0);
+    expect(await paused()).toBe(true);
+    expect(photoParam(page)).toBe("drift");
+  });
+
+  test("closing leaves the tile at the frame the viewer closed on", async ({ page }) => {
+    await openVideo(page);
+    await page.keyboard.press("k");
+    await page.getByRole("slider", { name: "Seek" }).press("End");
+    await page.keyboard.press("j");
+    await page.getByRole("slider", { name: "Seek" }).press("ArrowRight");
+    const source = tile(page).locator("video");
+    await source.evaluate((v: HTMLVideoElement) => v.pause());
+    await expect.poll(() => time(page)).toBeCloseTo(5, 1);
+    await page.keyboard.press("Escape");
+    await expect(dialog(page)).toHaveCount(0);
+    expect(await source.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(5, 1);
+  });
+});

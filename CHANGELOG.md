@@ -2,6 +2,14 @@
 
 Each entry mirrors its [GitHub Release](https://github.com/jekrch/react-viewport-lightbox/releases).
 
+## v1.1.0
+
+- **Video slides** — set `item.video`; the video zooms out of its tile, swipes, pans and pinch-zooms while it plays.
+- **Video controls** — play/pause, a timeline with hover times, mute for `sound: true`; `Space` `J` `K` `L` `M` keys.
+- **Shared playback** — opening from a `<video>` starts at its frame, and closing leaves it where the viewer was.
+- **Theming** — `--rvl-timeline-color`, `video` / `videoControls` class slots, `play` / `pause` / `mute` / `unmute` icons.
+- **Bundle** — budget raised about 3 KB gzip for video.
+
 ## v1.0.2
 
 - **Reopened viewer** — neighbors decode again on every open, so slides no longer blink in on iOS.

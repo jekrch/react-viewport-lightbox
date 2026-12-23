@@ -19,6 +19,8 @@ import { useFocusTrap } from "../hooks/useFocusTrap";
 import { useViewerHistory } from "../hooks/useViewerHistory";
 import { useSwipeDismiss } from "../hooks/useSwipeDismiss";
 import { cssDurationMs } from "../hooks/cssTime";
+import { useMediaBox } from "../hooks/useMediaBox";
+import { originVideo, videoOf } from "../hooks/originVideo";
 import {
   useSharedElementZoom,
   prefersReducedMotion,
@@ -28,6 +30,8 @@ import {
 import { defaultIcons } from "./icons";
 import { NavButton } from "./NavButton";
 import { ViewerButton } from "./ViewerButton";
+import { VideoLayer } from "./VideoLayer";
+import { VideoControls, type VideoActions } from "./VideoControls";
 import { cx } from "./cx";
 import { defaultHintText } from "./hint";
 import { prefersSaveData, warmImage } from "../prefetch";
@@ -169,6 +173,15 @@ export function ImageViewer<TData = unknown>({
 
   const item = items[index];
 
+  // A video slide: the video lies over the item's still (the <img>), which goes
+  // on doing everything an image does. See VideoLayer / VideoControls.
+  const video = videoOf(item);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const videoLayerRef = useRef<HTMLDivElement>(null);
+  const videoControlsRef = useRef<HTMLDivElement>(null);
+  const videoActionsRef = useRef<VideoActions>(null);
+  const openedOnRef = useRef(item?.id);
+
   // The active item's src when it failed to load (shows the error state); the
   // src a retry is reloading (shows the spinner); and a key bumped by retry to
   // remount the <img>, so the browser fetches again.
@@ -187,7 +200,7 @@ export function ImageViewer<TData = unknown>({
   const hasPrev = loop ? items.length > 1 : hasPrevLinear;
   const hasNext = loop ? items.length > 1 : hasNextLinear;
 
-  // Keyed on the five icons rather than the `icons` object, so an inline object
+  // Keyed on the icons rather than the `icons` object, so an inline object
   // literal doesn't rebuild the merge on every render.
   const {
     close: iconClose,
@@ -195,6 +208,10 @@ export function ImageViewer<TData = unknown>({
     zoomOut: iconZoomOut,
     prev: iconPrev,
     next: iconNext,
+    play: iconPlay,
+    pause: iconPause,
+    mute: iconMute,
+    unmute: iconUnmute,
   } = icons ?? {};
   const mergedIcons = useMemo(
     () => ({
@@ -203,8 +220,22 @@ export function ImageViewer<TData = unknown>({
       zoomOut: iconZoomOut ?? defaultIcons.zoomOut,
       prev: iconPrev ?? defaultIcons.prev,
       next: iconNext ?? defaultIcons.next,
+      play: iconPlay ?? defaultIcons.play,
+      pause: iconPause ?? defaultIcons.pause,
+      mute: iconMute ?? defaultIcons.mute,
+      unmute: iconUnmute ?? defaultIcons.unmute,
     }),
-    [iconClose, iconZoomIn, iconZoomOut, iconPrev, iconNext],
+    [
+      iconClose,
+      iconZoomIn,
+      iconZoomOut,
+      iconPrev,
+      iconNext,
+      iconPlay,
+      iconPause,
+      iconMute,
+      iconUnmute,
+    ],
   );
   const cn = (slot: keyof NonNullable<ImageViewerProps["classNames"]>) => classNames?.[slot];
 
@@ -276,6 +307,8 @@ export function ImageViewer<TData = unknown>({
     refreshSlideDistance,
   } = slide;
 
+  useMediaBox(slideTrackRef, imgRef, !!video, retryKey);
+
   // The stage shift, as a CSS transform (null = centered).
   const shiftTransform = stageShift == null ? null : (STAGE_SHIFTS[stageShift] ?? stageShift);
 
@@ -286,7 +319,7 @@ export function ImageViewer<TData = unknown>({
     enabled: swipeToClose && !shiftTransform && !closing,
     wrapperRef: imgWrapperRef,
     backdropRef,
-    chromeRefs: [topBarRef, bottomBarRef],
+    chromeRefs: [topBarRef, bottomBarRef, videoControlsRef],
     onDismiss: () => handleCloseRef.current(),
   });
 
@@ -325,6 +358,7 @@ export function ImageViewer<TData = unknown>({
     isZoomed,
     imgRef,
     imgWrapperRef,
+    layerRef: videoLayerRef,
     bottomBarRef,
     viewportH,
     measureBaseDims,
@@ -420,12 +454,14 @@ export function ImageViewer<TData = unknown>({
   const upgraded = upgrade?.for === activeSrc ? upgrade : undefined;
   const upgradeWantRef = useRef({ for: "", width: 0 });
   const zoomSrc = item?.zoomSrc;
+  const isVideo = !!video;
   const activeSrcSet = item?.srcSet;
   useEffect(() => {
     const img = imgRef.current;
     if (displayScale < ZOOM_UPGRADE_AT || !img || !activeSrc || placeholderSrc || loadFailed)
       return;
-    if (!zoomSrc && !activeSrcSet) return;
+    // A video covers its still: a sharper one would never be seen.
+    if (isVideo || (!zoomSrc && !activeSrcSet)) return;
     const t = setTimeout(() => {
       const width = Math.ceil(img.offsetWidth * displayScale);
       const want = upgradeWantRef.current;
@@ -448,7 +484,7 @@ export function ImageViewer<TData = unknown>({
       );
     }, 300);
     return () => clearTimeout(t);
-  }, [displayScale, activeSrc, activeSrcSet, zoomSrc, placeholderSrc, loadFailed, imgRef]);
+  }, [displayScale, activeSrc, activeSrcSet, zoomSrc, isVideo, placeholderSrc, loadFailed, imgRef]);
 
   // A landed slide's panel covers the active <img>'s src swap (see
   // useSlideNavigation's `handoff`) until the new image has decoded and a
@@ -689,6 +725,7 @@ export function ImageViewer<TData = unknown>({
         handleClose();
         return;
       }
+      if (imgWrapperRef.current?.contains(e.target as Node)) videoActionsRef.current?.tap();
       registerTap(false);
     },
     [gestures, backdropCloses, handleClose, registerTap],
@@ -701,6 +738,10 @@ export function ImageViewer<TData = unknown>({
     (e: React.MouseEvent) => {
       if (isGhostMouseEvent() || Date.now() - lastTouchEndRef.current < GHOST_CLICK_MS) return;
       if (gestures.gestureMovedRef.current) return;
+      // A click on a video plays or pauses it. A double click zooms, and its
+      // two clicks leave playback as it was.
+      if (videoActionsRef.current && imgWrapperRef.current?.contains(e.target as Node))
+        return videoActionsRef.current.toggle();
       registerTap(e.detail > 1);
     },
     [gestures, isGhostMouseEvent, registerTap],
@@ -788,6 +829,26 @@ export function ImageViewer<TData = unknown>({
       if (closingRef.current || isEditableTarget(e.target)) return;
       // Leave browser shortcuts (Ctrl/Cmd +, Alt+Arrow, …) to the browser.
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+
+      const playback = shiftTransform ? null : videoActionsRef.current;
+      if (playback) {
+        const key = e.key.toLowerCase();
+        // Space on a focused button presses that button.
+        const pressed = key === " " && (e.target as Element | null)?.closest?.("button, a");
+        const keys: Record<string, () => void> = {
+          " ": playback.toggle,
+          k: playback.toggle,
+          j: () => playback.seekBy(-10),
+          l: () => playback.seekBy(10),
+          m: playback.toggleMuted,
+        };
+        if (keys[key] && !pressed) {
+          e.preventDefault();
+          // Held down, only seeking repeats.
+          if (!e.repeat || key === "j" || key === "l") keys[key]();
+          return;
+        }
+      }
 
       const t = transformRef.current;
       const zoomed = t.scale > 1;
@@ -997,6 +1058,7 @@ export function ImageViewer<TData = unknown>({
     ...(navInset != null && { "--rvl-nav-inset": dim(navInset) }),
     ...(counterFontSize != null && { "--rvl-counter-font-size": dim(counterFontSize) }),
     ...(accent && { "--rvl-accent": accent }),
+    ...(video && { "--rvl-bottom-bar-h": `${bottomBarH}px` }),
   } as React.CSSProperties;
   // Keep the image hidden (but laid out, so the zoom can still measure its box)
   // until something decoded is ready to show, so the entry plays from the
@@ -1016,6 +1078,9 @@ export function ImageViewer<TData = unknown>({
   // rather than lingering while the image collapses away. Also held while the
   // image itself is (a slow load), so it never floats over the spinner.
   const imageOverlayShown = visible && !closing && !holdHidden && !loadFailed;
+
+  // Playback and its controls wait for the zoom out of the thumbnail to land.
+  const videoReady = visible && (!gateEntry || entrySettled);
 
   const totalDigits = String(items.length).length;
   const counterMinWidth = `${totalDigits * 2 * 0.6 + 1.5}em`;
@@ -1119,7 +1184,7 @@ export function ImageViewer<TData = unknown>({
       )}
       role="dialog"
       aria-modal="true"
-      aria-label={ariaLabel ?? item.alt ?? "Image viewer"}
+      aria-label={ariaLabel ?? item.alt ?? (video ? "Video viewer" : "Image viewer")}
       tabIndex={-1}
       style={rootStyle}
     >
@@ -1237,7 +1302,7 @@ export function ImageViewer<TData = unknown>({
             // track's backdrop-close handler.
             onClick={(e) => {
               e.stopPropagation();
-              if (tapToToggleChrome) handleStageClick(e);
+              if (tapToToggleChrome || video) handleStageClick(e);
             }}
             onDoubleClick={handleDoubleClickGuarded}
           >
@@ -1277,6 +1342,20 @@ export function ImageViewer<TData = unknown>({
               onLoad={handleActiveImageLoad}
               onError={handleActiveImageError}
             />
+            {video && (
+              <VideoLayer
+                key={`video-${item.id}`}
+                video={video}
+                layerRef={videoLayerRef}
+                videoRef={videoRef}
+                findOrigin={() => originVideo(getOrigin?.(index, item), item)}
+                opening={item.id === openedOnRef.current && !navigatedRef.current}
+                ready={videoReady}
+                closing={closing}
+                hidden={holdHidden || loadFailed}
+                className={cn("video")}
+              />
+            )}
             {imageOverlay != null && (
               <div
                 key={`overlay-${index}`}
@@ -1291,6 +1370,21 @@ export function ImageViewer<TData = unknown>({
               </div>
             )}
           </div>
+
+          {video && (
+            <VideoControls
+              key={`controls-${item.id}`}
+              videoRef={videoRef}
+              rootRef={videoControlsRef}
+              areaRef={slideTrackRef}
+              actionsRef={videoActionsRef}
+              icons={mergedIcons}
+              sound={!!video.sound}
+              enabled={videoReady && !closing && !loadFailed}
+              isZoomed={isZoomed}
+              className={cn("videoControls")}
+            />
+          )}
 
           {(showSpinner || (retryingSrc !== null && retryingSrc === activeSrc)) && (
             <div className={cx("rvl-spinner", cn("spinner"))} role="status" aria-label="Loading">
@@ -1404,7 +1498,7 @@ export function ImageViewer<TData = unknown>({
           change, not on mount, so opening stays covered by the dialog label. */}
       <div className="rvl-sr-only" aria-live="polite" aria-atomic="true">
         {items.length > 1 &&
-          `Image ${index + 1} of ${items.length}${item.alt ? `: ${item.alt}` : ""}`}
+          `${video ? "Video" : "Image"} ${index + 1} of ${items.length}${item.alt ? `: ${item.alt}` : ""}`}
       </div>
     </div>
   );

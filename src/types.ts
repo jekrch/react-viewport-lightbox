@@ -1,5 +1,25 @@
 import type { ReactNode } from "react";
 
+/** A video slide's file and how it plays. See {@link ViewerItemBase.video}. */
+export interface ViewerVideo {
+  /** FINAL url of a file the browser can play (mp4, webm). */
+  src: string;
+  /** Start over at the end. Default `false`. */
+  loop?: boolean;
+  /**
+   * Play once the viewer has opened. Default `true`. Under reduced
+   * motion, only when the page's copy was already playing; never when the
+   * visitor had paused that partway.
+   */
+  autoPlay?: boolean;
+  /**
+   * The video has sound: play it, and show a mute button. Default `false`
+   * (muted, no button). A browser that won't start sound by itself starts
+   * muted.
+   */
+  sound?: boolean;
+}
+
 /** The fields every {@link ViewerItem} has, whatever its `data`. */
 export interface ViewerItemBase {
   id: string;
@@ -32,9 +52,18 @@ export interface ViewerItemBase {
    */
   thumbnail?: string;
   /**
-   * Reserved for slide types other than images (video, say) in a later
-   * version. Leave it unset: a missing `kind` means `"image"`.
+   * Makes this a video slide: a url, or {@link ViewerVideo} for options. `src`
+   * is then the video's still (its first frame, at the video's proportions),
+   * which sizes the slide, shows until the video can, and stands in for it
+   * while paging. The slide zooms, pans and swipes like an image, with
+   * play/pause and a timeline along its bottom edge.
+   *
+   * When `getOrigin` returns a `<video>` (or an element holding one) playing
+   * the same file, the viewer opens on the frame it's showing and leaves it at
+   * the frame it closed on.
    */
+  video?: string | ViewerVideo;
+  /** Reserved. Leave it unset; for a video, set {@link video}. */
   kind?: "image";
 }
 
@@ -88,7 +117,9 @@ export type ViewerSlot =
   | "hint"
   | "spinner"
   | "error"
-  | "imageOverlay";
+  | "imageOverlay"
+  | "video"
+  | "videoControls";
 
 /** Overridable control icons. Each is a React node rendered inside its button. */
 export interface ViewerIcons {
@@ -97,6 +128,11 @@ export interface ViewerIcons {
   zoomOut: ReactNode;
   prev: ReactNode;
   next: ReactNode;
+  /** Video controls. `mute` shows while there's sound, `unmute` while muted. */
+  play: ReactNode;
+  pause: ReactNode;
+  mute: ReactNode;
+  unmute: ReactNode;
 }
 
 /**

@@ -4,6 +4,7 @@
 
 - [Zoom from thumbnail](zoom-from-thumbnail.md): `getOrigin`, thumbnail-first open, cropped tiles.
 - [Loading fast](loading-fast.md): the `/lazy` entry, `preloadViewer`, `prefetchItem`, `preloadCount`.
+- [Video](video.md): video slides, their controls, opening from a playing `<video>`.
 - [Slots & `ViewerContext`](slots.md): render slots, buttons for them, per-slide `data`.
 - [Drawers and `stageShift`](drawers.md): info panels that move the image out of the way.
 - [Back button & deep links](history.md): `history`, shareable `?photo=` URLs, `ctx.close(then)`.

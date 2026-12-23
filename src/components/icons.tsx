@@ -70,6 +70,43 @@ export function ChevronRightIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+export function PlayIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base({ fill: "currentColor", ...props })}>
+      <path d="m7 4 12 8-12 8z" />
+    </svg>
+  );
+}
+
+export function PauseIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base({ fill: "currentColor", strokeWidth: 1, ...props })}>
+      <rect x="6" y="4" width="4" height="16" rx="1" />
+      <rect x="14" y="4" width="4" height="16" rx="1" />
+    </svg>
+  );
+}
+
+export function SoundIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base(props)}>
+      <path d="M11 5 6 9H2v6h4l5 4z" />
+      <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+      <path d="M19 5a10 10 0 0 1 0 14" />
+    </svg>
+  );
+}
+
+export function MutedIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg {...base(props)}>
+      <path d="M11 5 6 9H2v6h4l5 4z" />
+      <path d="m22 9-6 6" />
+      <path d="m16 9 6 6" />
+    </svg>
+  );
+}
+
 /** The full default icon set, merged with any consumer overrides. */
 export const defaultIcons: ViewerIcons = {
   close: <CloseIcon />,
@@ -77,4 +114,8 @@ export const defaultIcons: ViewerIcons = {
   zoomOut: <ZoomOutIcon />,
   prev: <ChevronLeftIcon />,
   next: <ChevronRightIcon />,
+  play: <PlayIcon />,
+  pause: <PauseIcon />,
+  mute: <SoundIcon />,
+  unmute: <MutedIcon />,
 };

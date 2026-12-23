@@ -1,6 +1,6 @@
 {
   "name": "@jekrch/react-viewport-lightbox",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "A headless-capable, touch-friendly React image viewer and lightbox with zoom, pan, and swipe.",
   "type": "module",
   "sideEffects": [

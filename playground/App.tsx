@@ -26,6 +26,8 @@ import sky960 from "./images/sky-960.webp";
 import willow480 from "./images/willow-480.webp";
 import willow800 from "./images/willow-800.webp";
 import willow1600 from "./images/willow-1600.webp";
+import driftVideo from "./images/willow-drift.webm";
+import driftStill from "./images/willow-drift.webp";
 
 // Per-slide payload. It lives on each item as `data`, so slots read
 // `ctx.item.data` with no parallel lookup keyed by index or id.
@@ -81,6 +83,16 @@ const items: ViewerItem<SlideDetail>[] = [
     "With the back button option on, back closes the viewer, and the URL can name this photo (?photo=buildings) so a link opens straight onto it.",
     [buildings480, buildings800, buildings1600],
   ),
+  {
+    id: "drift",
+    alt: "A slow push in on an autumn willow",
+    src: driftStill,
+    video: { src: driftVideo, loop: true },
+    data: {
+      label: "Video",
+      body: "A video slide. It opens on the frame its tile was showing, plays on while you zoom in, and hands its place back to the tile.",
+    },
+  },
   photo(
     "crane",
     "A grey crowned crane in tall grass",
@@ -132,6 +144,10 @@ const FEATURES = [
   {
     title: "Sharp when you zoom",
     body: "Phones open the small size from your srcSet. Zoom in and a bigger one swaps in once it has decoded.",
+  },
+  {
+    title: "Video too",
+    body: "Give an item a video and it zooms out of its tile mid-play, with play/pause, a timeline, and pinch zoom while it runs.",
   },
   {
     title: "About 1 KB up front",
@@ -270,7 +286,9 @@ export function App() {
     ),
     renderImageOverlay: badge
       ? (ctx) =>
-          ctx.isZoomed ? null : <span className="pg-image-badge">{ctx.item.data.label}</span>
+          ctx.isZoomed || ctx.item.video ? null : (
+            <span className="pg-image-badge">{ctx.item.data.label}</span>
+          )
       : undefined,
     renderOverlay: (ctx) => (
       // Kept mounted so it slides instead of popping in. stageShift moves
@@ -325,7 +343,7 @@ export function App() {
       <section className="pg-section">
         <div className="pg-section-head">
           <h2>Try it</h2>
-          <p>Open a photo, then zoom, swipe, drag down to close, and open Details.</p>
+          <p>Open a photo or the video, then zoom, swipe, drag down to close, and open Details.</p>
         </div>
 
         <div className="pg-gallery">
@@ -337,7 +355,19 @@ export function App() {
               // image zooms out of. Each open starts with the drawer shut.
               {...lightbox.triggerProps(i, { onClick: () => setDrawerOpen(false) })}
             >
-              <img src={it.thumbnail} alt={it.alt} />
+              {typeof it.video === "object" ? (
+                <video
+                  src={it.video.src}
+                  poster={it.src}
+                  aria-label={it.alt}
+                  autoPlay
+                  muted
+                  loop
+                  playsInline
+                />
+              ) : (
+                <img src={it.thumbnail} alt={it.alt} />
+              )}
               <span className="pg-thumb-label">{it.data.label}</span>
             </button>
           ))}
